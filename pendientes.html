@@ -102,6 +102,20 @@
   }
   .chip.on { background: var(--text); color: var(--surface); border-color: var(--text); }
   .chip .c { opacity: .6; margin-left: 4px; font-variant-numeric: tabular-nums; }
+  /* Lo preventivo y lo ya cerrado no compiten con lo correctivo: se ven apagados. */
+  .chip.aparte { opacity: .55; border-style: dashed; }
+  .chip.aparte:hover { opacity: .85; }
+  .chip.aparte.on { opacity: 1; border-style: solid; }
+  .chip-sep { width: 1px; align-self: stretch; margin: 2px 3px; background: var(--borde); }
+  .ver-mas { display: block; width: 100%; margin-top: 12px; padding: 13px;
+             border: 1px dashed var(--borde); border-radius: 11px; background: transparent;
+             color: var(--tenue); font-family: inherit; font-size: .85rem; font-weight: 600;
+             cursor: pointer; line-height: 1.4; }
+  .ver-mas:hover { background: var(--bg2); color: var(--text); }
+  .ver-mas small { display: block; font-weight: 400; opacity: .75; margin-top: 2px; font-size: .76rem; }
+  .aviso-aparte { font-size: .78rem; color: var(--tenue); background: var(--bg2);
+                  border: 1px solid var(--borde); border-radius: 9px;
+                  padding: 9px 12px; margin-bottom: 12px; line-height: 1.5; }
   .buscar {
     flex: 1; min-width: 150px; border: 1px solid var(--border); background: var(--surface);
     color: var(--text); border-radius: 999px; padding: 7px 14px; font-size: 13px;
@@ -232,14 +246,16 @@
   </div>
 
   <div class="filtros">
-    <button class="chip on" data-f="todo"          onclick="filtrarFuente('todo')">Todo <span class="c" id="c-todo"></span></button>
+    <button class="chip on" data-f="correctivo"    onclick="filtrarFuente('correctivo')">Todo lo correctivo <span class="c" id="c-correctivo"></span></button>
     <button class="chip"    data-f="reporte"       onclick="filtrarFuente('reporte')">🔧 Reportes <span class="c" id="c-reporte"></span></button>
     <button class="chip"    data-f="checklist"     onclick="filtrarFuente('checklist')">📋 Checklist <span class="c" id="c-checklist"></span></button>
-    <button class="chip"    data-f="mantenimiento" onclick="filtrarFuente('mantenimiento')">⚙️ Mantenimiento <span class="c" id="c-mantenimiento"></span></button>
-    <button class="chip"    data-f="resueltos"     onclick="filtrarFuente('resueltos')">✓ Resueltos <span class="c" id="c-resueltos"></span></button>
+    <span class="chip-sep" aria-hidden="true"></span>
+    <button class="chip aparte" data-f="mantenimiento" onclick="filtrarFuente('mantenimiento')">⚙️ Preventivo <span class="c" id="c-mantenimiento"></span></button>
+    <button class="chip aparte" data-f="resueltos"     onclick="filtrarFuente('resueltos')">✓ Resueltos <span class="c" id="c-resueltos"></span></button>
     <input class="buscar" id="q" type="search" placeholder="Buscar equipo o problema…" oninput="render()">
   </div>
 
+  <div id="nota"></div>
   <div id="lista"><div class="cargando"><div class="spin"></div>Juntando todo lo que falta…</div></div>
   <div class="pie" id="pie"></div>
 </div>
@@ -249,7 +265,20 @@
 <script>
 const SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbxYxKG8sxlRGQJrbZxGVeXhpu8YRrbgeHPYuqM_4FLtUOy5Ng2Hffts7hTm5B7iFmYi/exec';
 
-let DATOS = [], RESUMEN = {}, fPrio = 0, fFuente = 'todo', CERRADOS = {};
+let DATOS = [], RESUMEN = {}, fPrio = 0, fFuente = 'correctivo', CERRADOS = {};
+
+// Lo correctivo es lo que se rompió y hay que ir a arreglar. El preventivo
+// (filtros, aceites) va aparte: se hace completo y por calendario, así que
+// mezclarlo aquí solo tapa lo urgente.
+const CORRECTIVO = ['reporte', 'checklist'];
+let verVigilar = false;   // lo de "vigilar" arranca plegado: no es urgente
+function esCorrectivo(p) { return CORRECTIVO.indexOf(p.fuente) > -1; }
+
+// Lo que entra en el filtro de origen, antes de prioridad y búsqueda.
+function enAlcance(p) {
+  if (fFuente === 'correctivo') return esCorrectivo(p);
+  return p.fuente === fFuente;
+}
 
 /* ── Tema ── */
 function temaInicial() {
@@ -309,22 +338,35 @@ async function cargar(forzar) {
 }
 
 function pintarResumen() {
-  const r = RESUMEN, f = r.porFuente || {};
-  document.getElementById('n1').textContent = r.ahora   || 0;
-  document.getElementById('n2').textContent = r.semana  || 0;
-  document.getElementById('n3').textContent = r.vigilar || 0;
-  document.getElementById('c-todo').textContent          = r.total || 0;
-  document.getElementById('c-reporte').textContent       = f.reporte || 0;
-  document.getElementById('c-checklist').textContent     = f.checklist || 0;
-  document.getElementById('c-mantenimiento').textContent = f.mantenimiento || 0;
+  const abiertos = DATOS.filter(p => p.estado !== 'RESUELTO');
+  const cuenta = f => abiertos.filter(p => p.fuente === f).length;
+
+  const correctivos = abiertos.filter(esCorrectivo);
+  document.getElementById('c-correctivo').textContent    = correctivos.length;
+  document.getElementById('c-reporte').textContent       = cuenta('reporte');
+  document.getElementById('c-checklist').textContent     = cuenta('checklist');
+  document.getElementById('c-mantenimiento').textContent = cuenta('mantenimiento');
   document.getElementById('c-resueltos').textContent =
     DATOS.filter(p => p.estado === 'RESUELTO').length;
 
-  const n = r.total || 0;
+  // Los recuadros de arriba cuentan solo lo que está a la vista.
+  const dentro = abiertos.filter(enAlcance);
+  const porPrio = n => dentro.filter(p => p.prioridad === n).length;
+  document.getElementById('n1').textContent = porPrio(1);
+  document.getElementById('n2').textContent = porPrio(2);
+  document.getElementById('n3').textContent = porPrio(3);
+
   const sub = document.getElementById('sub');
-  if (!n)            sub.textContent = 'No hay nada abierto';
-  else if (r.ahora)  sub.textContent = n + ' abiertos · ' + r.ahora + ' necesitan atención ya';
-  else               sub.textContent = n + ' abiertos · nada crítico';
+  const verResueltos = fFuente === 'resueltos';
+  const ahora = porPrio(1);
+  if (verResueltos)          sub.textContent = 'Lo que ya cerraste';
+  else if (!dentro.length)   sub.textContent = fFuente === 'mantenimiento'
+                                ? 'No hay mantenimientos pendientes'
+                                : 'Nada correctivo abierto';
+  else if (fFuente === 'mantenimiento')
+                             sub.textContent = dentro.length + ' de mantenimiento preventivo';
+  else if (ahora)            sub.textContent = dentro.length + ' por arreglar · ' + ahora + ' no pueden esperar';
+  else                       sub.textContent = dentro.length + ' por arreglar · nada crítico';
 }
 
 /* ── Filtros ── */
@@ -337,6 +379,7 @@ function filtrarPrioridad(p) {
 function filtrarFuente(f) {
   fFuente = f;
   document.querySelectorAll('.chip').forEach(c => c.classList.toggle('on', c.dataset.f === f));
+  pintarResumen();
   render();
 }
 
@@ -346,18 +389,30 @@ function render() {
 
   const verResueltos = fFuente === 'resueltos';
 
+  // Sin filtro ni búsqueda, la lista muestra solo lo que no puede esperar.
+  // Lo de vigilar queda abajo, plegado, para que no tape lo urgente.
+  const plegarVigilar = !verResueltos && fFuente === 'correctivo' && !fPrio && !q && !verVigilar;
+  let ocultos = 0;
+
   let vis = DATOS.filter(p => {
     const resuelto = p.estado === 'RESUELTO';
     if (verResueltos) {
       if (!resuelto) return false;
     } else {
       if (resuelto) return false;
-      if (fFuente !== 'todo' && p.fuente !== fFuente) return false;
+      if (!enAlcance(p)) return false;
+      if (plegarVigilar && p.prioridad === 3) { ocultos++; return false; }
     }
     if (fPrio && p.prioridad !== fPrio) return false;
     if (q && !((p.equipo + ' ' + p.asunto + ' ' + p.detalle).toLowerCase().includes(q))) return false;
     return true;
   });
+
+  document.getElementById('nota').innerHTML = fFuente === 'mantenimiento'
+    ? '<div class="aviso-aparte">Esto es preventivo y va por horómetro: normalmente se hace ' +
+      'completo en el taller, no tarea por tarea. Está aparte para no tapar lo que sí se rompió. ' +
+      '<a href="mantenimiento.html" style="color:inherit;font-weight:600">Ver el Centro de Mantenimientos →</a></div>'
+    : '';
 
   const lista = document.getElementById('lista');
   const pie = document.getElementById('pie');
@@ -367,6 +422,10 @@ function render() {
     if (verResueltos) {
       em = '📭'; tit = 'Todavía no has cerrado nada';
       txt = 'Lo que marqués como "ya quedó" se va a guardar aquí.';
+    } else if (fFuente === 'correctivo' &&
+               !DATOS.filter(p => p.estado !== 'RESUELTO' && esCorrectivo(p)).length) {
+      em = '✅'; tit = 'No hay nada roto';
+      txt = 'Ningún reporte mecánico abierto y nada en malo en los checklists.';
     } else if (!DATOS.filter(p => p.estado !== 'RESUELTO').length) {
       em = '🎉'; tit = 'Todo al día'; txt = 'No hay ningún pendiente abierto en la flota.';
     }
@@ -403,11 +462,19 @@ function render() {
       '</div>' +
       '<div class="eq-body">' + items.map(tarjeta).join('') + '</div>' +
     '</div>';
-  }).join('');
+  }).join('') + (ocultos
+    ? '<button class="ver-mas" onclick="verVigilar = true; render();">' +
+      'Ver también ' + ocultos + ' para vigilar ▾<small>Cosas en malo que todavía no se repiten</small></button>'
+    : '');
+
+  if (verVigilar && fFuente === 'correctivo' && !fPrio && !q) {
+    lista.innerHTML += '<button class="ver-mas" onclick="verVigilar = false; render();">' +
+      'Esconder lo de vigilar ▴</button>';
+  }
 
   pie.textContent = verResueltos
     ? vis.length + ' ya resueltos · ' + equipos.length + (equipos.length === 1 ? ' equipo' : ' equipos')
-    : vis.length + ' de ' + (RESUMEN.total || 0) + ' pendientes · ' +
+    : vis.length + (ocultos ? ' urgentes · ' + ocultos + ' para vigilar · ' : ' en lista · ') +
       equipos.length + (equipos.length === 1 ? ' equipo' : ' equipos');
 }
 

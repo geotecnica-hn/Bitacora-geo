@@ -78,9 +78,9 @@
       <span class="quien q-of">Oficina</span>
       <div class="sec-ico">✅</div>
       <div class="sec-t">Mis Pendientes</div>
-      <div class="sec-d">Todo lo que falta por resolver en una sola lista: reportes mecánicos, lo que sigue malo en el checklist y los mantenimientos vencidos. Agrupado por equipo.</div>
+      <div class="sec-d">Lo correctivo en una sola lista: los reportes mecánicos y lo que sigue saliendo malo en el checklist, agrupado por equipo. El preventivo va aparte.</div>
       <div class="sec-pie">
-        <div class="sec-dato"><b class="morado" id="d-pend">—</b>pendientes abiertos</div>
+        <div class="sec-dato"><b class="morado" id="d-pend">—</b>por arreglar</div>
         <span class="sec-ir">Abrir →</span>
       </div>
     </a>
@@ -212,8 +212,9 @@ async function cargar() {
     fetch(`${SCRIPT_URL}?action=getPendientes`)
       .then(r => r.json())
       .then(j => {
-        if (j.status === 'ok' && j.resumen) {
-          document.getElementById('d-pend').textContent = j.resumen.total;
+        if (j.status === 'ok' && j.resumen && j.resumen.porFuente) {
+          const f = j.resumen.porFuente;
+          document.getElementById('d-pend').textContent = (f.reporte || 0) + (f.checklist || 0);
         }
       })
       .catch(() => {});
