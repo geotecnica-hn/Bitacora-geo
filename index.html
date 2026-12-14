@@ -108,6 +108,9 @@
                     color:#4b5563; font-size:0.88rem; font-weight:600; font-family:inherit; cursor:pointer; }
     .rep-foto-btn:active { background:#f3f4f6; }
     .rep-foto-btn[disabled] { opacity:.5; }
+    .rep-foto-par { display:flex; gap:8px; }
+    .rep-foto-par .rep-foto-btn { flex:1; padding:14px 8px; }
+    .rep-foto-estado { font-size:0.78rem; color:#6b7280; margin-top:7px; min-height:1px; }
     .rep-foto-ico { font-size:1.2rem; }
     .rep-thumbs { display:flex; flex-wrap:wrap; gap:9px; margin-top:10px; }
     .rep-thumb { position:relative; width:78px; height:78px; border-radius:10px; overflow:hidden;
@@ -1332,9 +1335,8 @@ async function agregarFotos(input) {
   input.value = '';                       // para poder re-elegir la misma foto
   if (!files.length) return;
 
-  const btn = document.getElementById('rp_foto_btn');
-  const txt = document.getElementById('rp_foto_txt');
-  btn.disabled = true; txt.textContent = 'Preparando la foto…';
+  bloquearBotonesFoto(true);
+  document.getElementById('rp_foto_txt').textContent = 'Preparando la foto…';
 
   for (const f of files) {
     if (FOTOS_REP.length >= MAX_FOTOS_REP) {
@@ -1346,8 +1348,14 @@ async function agregarFotos(input) {
     catch (_) { showToast('Una foto no se pudo preparar', true); }
   }
 
-  btn.disabled = false;
+  bloquearBotonesFoto(false);
   pintarFotos();
+}
+
+// Los dos botones (cámara y galería) se bloquean juntos.
+function bloquearBotonesFoto(b) {
+  document.querySelectorAll('#rp_foto_btn .rep-foto-btn')
+          .forEach(x => { x.disabled = b; });
 }
 
 function quitarFoto(i) { FOTOS_REP.splice(i, 1); pintarFotos(); }
@@ -1357,11 +1365,12 @@ function pintarFotos() {
     `<div class="rep-thumb"><img src="${d}" alt="Foto ${i + 1}">` +
     `<button type="button" class="rep-thumb-x" onclick="quitarFoto(${i})" title="Quitar">✕</button></div>`
   ).join('');
+  const n = FOTOS_REP.length;
   document.getElementById('rp_foto_txt').textContent =
-    FOTOS_REP.length === 0            ? 'Tomar o elegir foto'
-    : FOTOS_REP.length >= MAX_FOTOS_REP ? 'Ya son 3 fotos'
-    : 'Agregar otra foto';
-  document.getElementById('rp_foto_btn').disabled = FOTOS_REP.length >= MAX_FOTOS_REP;
+    n === 0              ? ''
+    : n >= MAX_FOTOS_REP ? 'Ya son ' + MAX_FOTOS_REP + ' fotos, el máximo.'
+    : n + (n === 1 ? ' foto lista' : ' fotos listas') + ' · podés agregar otra';
+  bloquearBotonesFoto(n >= MAX_FOTOS_REP);
 }
 
 function fotosParaEnviar() {
@@ -1501,12 +1510,24 @@ document.addEventListener('DOMContentLoaded', () => { setTimeout(reenviarReporte
 
       <div class="rep-g">
         <label>¿Le podés tomar una foto? <span style="font-weight:500;color:#6b7280">(ayuda mucho, pero no es obligatorio)</span></label>
-        <input type="file" id="rp_file" accept="image/*" capture="environment" multiple
+        <!-- Dos entradas: con 'capture' el celular abre la cámara; sin él,
+             la galería. Un solo botón deja que cada teléfono decida, y varios
+             se saltan la galería, así que mejor que el operador elija. -->
+        <input type="file" id="rp_file_cam" accept="image/*" capture="environment" multiple
                style="display:none" onchange="agregarFotos(this)">
-        <button type="button" class="rep-foto-btn" id="rp_foto_btn"
-                onclick="document.getElementById('rp_file').click()">
-          <span class="rep-foto-ico">📷</span><span id="rp_foto_txt">Tomar o elegir foto</span>
-        </button>
+        <input type="file" id="rp_file_gal" accept="image/*" multiple
+               style="display:none" onchange="agregarFotos(this)">
+        <div class="rep-foto-par" id="rp_foto_btn">
+          <button type="button" class="rep-foto-btn"
+                  onclick="document.getElementById('rp_file_cam').click()">
+            <span class="rep-foto-ico">📷</span><span>Tomar foto</span>
+          </button>
+          <button type="button" class="rep-foto-btn"
+                  onclick="document.getElementById('rp_file_gal').click()">
+            <span class="rep-foto-ico">🖼️</span><span>De la galería</span>
+          </button>
+        </div>
+        <div class="rep-foto-estado" id="rp_foto_txt"></div>
         <div class="rep-thumbs" id="rp_thumbs"></div>
       </div>
 
