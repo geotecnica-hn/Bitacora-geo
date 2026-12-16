@@ -111,6 +111,10 @@
     .rep-foto-par { display:flex; gap:8px; }
     .rep-foto-par .rep-foto-btn { flex:1; padding:14px 8px; }
     .rep-foto-estado { font-size:0.78rem; color:#6b7280; margin-top:7px; min-height:1px; }
+    .rep-g select[disabled] { background:#f3f4f6; color:#9ca3af; }
+    .rep-aviso { margin-top:8px; font-size:0.8rem; color:#991b1b; line-height:1.5; }
+    .rep-aviso button { margin-top:7px; display:block; background:#991b1b; color:#fff;
+      border:none; border-radius:8px; padding:9px 16px; font-size:0.8rem; font-weight:700; }
     .rep-foto-ico { font-size:1.2rem; }
     .rep-thumbs { display:flex; flex-wrap:wrap; gap:9px; margin-top:10px; }
     .rep-thumb { position:relative; width:78px; height:78px; border-radius:10px; overflow:hidden;
@@ -1129,16 +1133,22 @@ function resetForm() {
 }
 
 async function loadMaquinas() {
+  // La lista guardada se usa de una, sin esperar al servidor: así el operador
+  // nunca ve el menú vacío mientras la respuesta viene en camino.
+  if(!APP.maquinas.length) {
+    try { const c=localStorage.getItem('bitacora_maquinas'); if(c) APP.maquinas=JSON.parse(c); } catch(_) {}
+  }
   try {
     const res=await fetch(`${SCRIPT_URL}?action=getMaquinas`);
     const data=await res.json();
-    if(data.status==='ok'&&Array.isArray(data.data)) {
+    // Una lista vacía del servidor es un error, no un catálogo sin máquinas:
+    // en ese caso nos quedamos con la guardada.
+    if(data.status==='ok'&&Array.isArray(data.data)&&data.data.length) {
       APP.maquinas=data.data; localStorage.setItem('bitacora_maquinas',JSON.stringify(data.data));
     }
-  } catch(_) {
-    try { const c=localStorage.getItem('bitacora_maquinas'); if(c) APP.maquinas=JSON.parse(c); } catch(__) {}
-  }
+  } catch(_) {}
   if(APP.categoriaSeleccionada) filterMaquinasByCategoria(APP.categoriaSeleccionada);
+  return APP.maquinas.length;
 }
 
 // ── RECEIPT (comprobante) ──────────────────────
@@ -1262,19 +1272,51 @@ function escHtml(str) { return String(str).replace(/&/g,'&amp;').replace(/</g,'&
 // ═══════════════════════════════════════════════════════════
 //  REPORTE RÁPIDO — avisar de una falla sin llenar la bitácora
 // ═══════════════════════════════════════════════════════════
-function abrirReporte() {
+// Llena el menú de máquinas del reporte. Devuelve false si todavía no hay lista.
+function llenarEquiposReporte() {
   const sel = document.getElementById('rp_equipo');
-  // Reusar la lista de máquinas que ya cargó la bitácora
-  if (sel.options.length <= 1 && Array.isArray(APP.maquinas) && APP.maquinas.length) {
-    sel.innerHTML = '<option value="">Seleccionar…</option>' +
-      APP.maquinas.map(m => `<option value="${escHtml(m.nombre)}">${escHtml(m.nombre)}</option>`).join('');
-  }
-  // Si ya eligió equipo u operador en la bitácora, arrancamos con eso
+  if (!sel) return false;
+  if (!Array.isArray(APP.maquinas) || !APP.maquinas.length) return false;
+
+  const elegido = sel.value;
+  sel.innerHTML = '<option value="">Seleccionar…</option>' +
+    APP.maquinas.map(m => `<option value="${escHtml(m.nombre)}">${escHtml(m.nombre)}</option>`).join('');
+  // Si ya eligió equipo en la bitácora, arrancamos con eso
   const eqBit = document.getElementById('sel_equipo');
-  if (eqBit && eqBit.value && !sel.value) sel.value = eqBit.value;
+  const quiere = elegido || (eqBit && eqBit.value) || '';
+  if (quiere) sel.value = quiere;
+
+  sel.disabled = false;
+  document.getElementById('rp_equipo_aviso').style.display = 'none';
+  return true;
+}
+
+// La lista tarda en bajar y en el campo a veces no llega. Antes el menú se
+// quedaba vacío sin explicación y el reporte no se podía enviar.
+async function asegurarEquiposReporte() {
+  if (llenarEquiposReporte()) return;
+
+  const sel = document.getElementById('rp_equipo');
+  const aviso = document.getElementById('rp_equipo_aviso');
+  sel.innerHTML = '<option value="">Cargando máquinas…</option>';
+  sel.disabled = true;
+  aviso.style.display = 'none';
+
+  await loadMaquinas();
+
+  if (!llenarEquiposReporte()) {
+    sel.innerHTML = '<option value="">No se pudo cargar</option>';
+    sel.disabled = true;
+    aviso.style.display = '';
+  }
+}
+
+function abrirReporte() {
   const opBit = document.getElementById('f_operador');
   const opRep = document.getElementById('rp_operador');
   if (opBit && opBit.value && !opRep.value) opRep.value = opBit.value;
+
+  asegurarEquiposReporte();
 
   FOTOS_REP = []; pintarFotos();
   document.getElementById('repForm').style.display = '';
@@ -1496,6 +1538,12 @@ document.addEventListener('DOMContentLoaded', () => { setTimeout(reenviarReporte
       <div class="rep-g">
         <label for="rp_equipo">¿Qué máquina?</label>
         <select id="rp_equipo"><option value="">Seleccionar…</option></select>
+        <!-- La lista se baja del servidor. Si todavía no llegó, el menú queda
+             vacío y el operador no puede reportar: hay que decirle qué pasa. -->
+        <div class="rep-aviso" id="rp_equipo_aviso" style="display:none">
+          No se pudo cargar la lista de máquinas. Revisá la señal.
+          <button type="button" onclick="asegurarEquiposReporte()">Reintentar</button>
+        </div>
       </div>
 
       <div class="rep-g">
